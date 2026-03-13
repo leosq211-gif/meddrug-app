@@ -1,0 +1,1001 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="药讯日报">
+<meta name="theme-color" content="#1a1a2e">
+<title>MedPulse · 药讯日报</title>
+
+<!-- SheetJS for Excel export -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+
+<style>
+/* ── Reset & Base ─────────────────────────────────────────── */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+html { font-size: 16px; -webkit-text-size-adjust: 100%; }
+body {
+  font-family: -apple-system, 'PingFang SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif;
+  background: #f2ede3;
+  color: #1a1a2e;
+  min-height: 100vh;
+  overflow-x: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ── CSS Variables ────────────────────────────────────────── */
+:root {
+  --ink: #1a1a2e;
+  --paper: #f2ede3;
+  --paper2: #e8e2d4;
+  --white: #fefcf8;
+  --gold: #b8972a;
+  --gold-light: #f5e8b0;
+  --red: #c8442f;
+  --green: #3a8a3a;
+  --blue: #4040c8;
+  --amber: #b87a00;
+  --teal: #1e6b6b;
+  --border: #cec5ae;
+  --muted: #7a7060;
+  --nav-h: 60px;
+  --header-h: 56px;
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+/* ── Animations ───────────────────────────────────────────── */
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes pulse { 0%,100%{opacity:1;transform:scale(1)} 50%{opacity:.4;transform:scale(.8)} }
+@keyframes slideUp { from{opacity:0;transform:translateY(14px)} to{opacity:1;transform:translateY(0)} }
+@keyframes fadeIn { from{opacity:0} to{opacity:1} }
+@keyframes shimmer {
+  0%{background-position:200% 0} 100%{background-position:-200% 0}
+}
+@keyframes slideDown { from{opacity:0;transform:translateY(-8px)} to{opacity:1;transform:translateY(0)} }
+
+/* ── Header ───────────────────────────────────────────────── */
+#app-header {
+  position: fixed; top: 0; left: 0; right: 0; z-index: 300;
+  background: var(--ink);
+  box-shadow: 0 2px 16px rgba(0,0,0,.4);
+  height: var(--header-h);
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 0 16px;
+  padding-top: env(safe-area-inset-top, 0px);
+}
+.logo { display: flex; align-items: baseline; gap: 8px; }
+.logo-main { font-family: Georgia, serif; font-size: 20px; font-weight: 700; color: #f5f0e8; }
+.logo-sub  { font-size: 11px; color: var(--gold); letter-spacing: 2px; font-weight: 600; }
+.header-date { font-size: 10px; color: rgba(245,240,232,.4); font-family: monospace; }
+
+/* ── Bottom Nav ───────────────────────────────────────────── */
+#bottom-nav {
+  position: fixed; bottom: 0; left: 0; right: 0; z-index: 300;
+  background: var(--ink);
+  display: flex;
+  box-shadow: 0 -2px 16px rgba(0,0,0,.4);
+  padding-bottom: var(--safe-bottom);
+}
+.nav-item {
+  flex: 1; display: flex; flex-direction: column; align-items: center;
+  padding: 10px 0 8px;
+  cursor: pointer; user-select: none;
+  border-top: 2px solid transparent;
+  transition: border-color .2s;
+  -webkit-tap-highlight-color: transparent;
+}
+.nav-item.active { border-top-color: var(--gold); }
+.nav-icon { font-size: 22px; line-height: 1; }
+.nav-label { font-size: 10px; color: rgba(245,240,232,.45); margin-top: 3px; }
+.nav-item.active .nav-label { color: var(--gold); font-weight: 600; }
+
+/* ── Main Content Area ────────────────────────────────────── */
+#main {
+  padding-top: calc(var(--header-h) + env(safe-area-inset-top,0px) + 12px);
+  padding-bottom: calc(var(--nav-h) + var(--safe-bottom) + 16px);
+  padding-left: 12px; padding-right: 12px;
+  max-width: 700px; margin: 0 auto;
+}
+
+/* ── Tab Pages ────────────────────────────────────────────── */
+.tab-page { display: none; animation: fadeIn .2s ease; }
+.tab-page.active { display: block; }
+
+/* ── Fetch Panel ──────────────────────────────────────────── */
+.fetch-panel {
+  background: var(--white); border: 1px solid var(--border);
+  border-radius: 12px; padding: 14px 14px 12px;
+  margin-bottom: 14px;
+  box-shadow: 0 1px 6px rgba(0,0,0,.04);
+}
+.fetch-title { font-size: 13px; font-weight: 700; color: var(--ink); margin-bottom: 10px; }
+.pill-row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; align-items: center; }
+
+.pill {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 6px 12px; border-radius: 20px; font-size: 12px; font-weight: 500;
+  cursor: pointer; border: 1px solid transparent;
+  user-select: none; transition: all .15s;
+  -webkit-tap-highlight-color: transparent;
+  white-space: nowrap;
+}
+.sub-toggle {
+  font-size: 11px; color: var(--green); background: none; border: none;
+  cursor: pointer; text-decoration: underline; text-underline-offset: 2px;
+  padding: 2px 4px; font-family: inherit;
+  -webkit-tap-highlight-color: transparent;
+}
+.endo-subpanel {
+  display: none; background: #f0faf0; border: 1px solid #b8d8b8;
+  border-radius: 8px; padding: 10px 12px; margin-bottom: 10px;
+  animation: slideDown .2s ease;
+}
+.endo-subpanel.open { display: block; }
+.subpanel-label {
+  font-size: 9px; color: var(--green); font-weight: 700;
+  letter-spacing: 1px; text-transform: uppercase; margin-bottom: 8px;
+}
+.sub-pill {
+  display: inline-flex; align-items: center; gap: 3px;
+  padding: 5px 10px; border-radius: 20px; font-size: 11px; font-weight: 500;
+  cursor: pointer; border: 1px solid #a8cca8; background: #e8f5e8; color: #2a6a2a;
+  transition: all .15s; margin: 3px 3px 0 0; user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.sub-pill.active { background: #2a6a2a; border-color: #2a6a2a; color: #fff; }
+
+.fetch-footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 6px; }
+.source-hint { font-size: 10px; color: #9a8f80; line-height: 1.5; flex: 1; }
+
+.fetch-btn {
+  display: flex; align-items: center; gap: 8px;
+  background: var(--red); color: #fff; border: none;
+  padding: 11px 18px; border-radius: 9px; font-size: 13px; font-weight: 600;
+  cursor: pointer; font-family: inherit; white-space: nowrap; flex-shrink: 0;
+  transition: background .2s; -webkit-tap-highlight-color: transparent;
+  min-height: 44px;
+}
+.fetch-btn:disabled { background: #bbb; cursor: not-allowed; }
+.fetch-btn:active:not(:disabled) { background: #a83324; }
+.spin-ring {
+  width: 14px; height: 14px; border: 2px solid rgba(255,255,255,.3);
+  border-top-color: #fff; border-radius: 50%; animation: spin .8s linear infinite;
+  display: none;
+}
+.loading .spin-ring { display: block; }
+
+/* ── Progress ─────────────────────────────────────────────── */
+.progress-wrap {
+  height: 2px; background: var(--paper2); border-radius: 1px;
+  margin-bottom: 8px; overflow: hidden; display: none;
+}
+.progress-fill {
+  height: 100%; background: linear-gradient(90deg, var(--red), var(--gold));
+  border-radius: 1px; transition: width .4s ease; width: 0%;
+}
+.status-bar {
+  display: none; align-items: center; gap: 6px;
+  font-size: 11px; color: var(--muted); margin-bottom: 10px; font-family: monospace;
+}
+.status-dot {
+  width: 6px; height: 6px; border-radius: 50%; background: var(--red);
+  animation: pulse 1s infinite; display: none;
+}
+
+/* ── Error ────────────────────────────────────────────────── */
+.error-bar {
+  display: none; background: #fff0ee; border: 1px solid #f0b8b0;
+  border-radius: 8px; padding: 12px 14px; font-size: 12px;
+  color: var(--red); margin-bottom: 12px; line-height: 1.6;
+}
+
+/* ── Article Cards ────────────────────────────────────────── */
+.feed { display: flex; flex-direction: column; gap: 12px; }
+
+.article-card {
+  background: var(--white); border: 1px solid var(--border);
+  border-radius: 12px; overflow: hidden;
+  box-shadow: 0 1px 6px rgba(0,0,0,.04);
+  animation: slideUp .35s ease both;
+}
+.card-bar { height: 3px; }
+.card-bar.anti   { background: var(--red); }
+.card-bar.endo   { background: var(--green); }
+.card-bar.cardio { background: var(--blue); }
+.card-bar.meta   { background: var(--amber); }
+
+.card-body { padding: 13px 14px; }
+
+.card-meta { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; margin-bottom: 8px; }
+.journal-badge {
+  font-family: monospace; font-size: 9px; font-weight: 600;
+  padding: 2px 7px; border-radius: 3px; background: var(--ink); color: var(--gold);
+  max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex-shrink: 0;
+}
+.cat-tag {
+  font-size: 9px; padding: 2px 7px; border-radius: 10px; font-weight: 600; flex-shrink: 0;
+}
+.cat-tag.anti   { background: #fff0ee; color: var(--red); border: 1px solid #f0c0b8; }
+.cat-tag.endo   { background: #f0f8ee; color: var(--green); border: 1px solid #b8d8b8; }
+.cat-tag.cardio { background: #eef0ff; color: var(--blue); border: 1px solid #b8b8f0; }
+.cat-tag.meta   { background: #fff8e8; color: var(--amber); border: 1px solid #e8d080; }
+
+.endo-sub-tag {
+  font-size: 9px; background: #e8f5e8; color: #2a6a2a;
+  border-radius: 10px; padding: 2px 6px; border: 1px solid #b0d8b0; font-weight: 500;
+}
+.note-tag {
+  font-size: 9px; background: #fff8e0; color: var(--amber);
+  border-radius: 10px; padding: 2px 6px; border: 1px solid #e8d080; font-weight: 500;
+}
+.card-date { font-size: 9px; color: #aaa; margin-left: auto; font-family: monospace; flex-shrink: 0; }
+
+.card-title {
+  font-family: Georgia, 'Times New Roman', serif; font-size: 14px; font-weight: 700;
+  color: var(--ink); line-height: 1.55; margin-bottom: 8px;
+}
+.key-point {
+  font-size: 12px; color: var(--teal); background: #d0eae8;
+  padding: 8px 10px; border-radius: 6px; margin-bottom: 8px; line-height: 1.7;
+}
+.abstract {
+  font-size: 12px; color: #444; line-height: 1.85; margin-bottom: 10px;
+  display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden;
+}
+.abstract.expanded { display: block; -webkit-line-clamp: unset; overflow: visible; }
+
+.note-inline {
+  display: none; margin-bottom: 10px; padding: 10px 12px;
+  background: #fffbea; border: 1px solid #e8d880; border-radius: 7px;
+  font-size: 12px; color: #5a4800; line-height: 1.8; white-space: pre-wrap;
+}
+.note-inline-label { font-size: 10px; font-weight: 700; color: var(--amber); margin-bottom: 4px; }
+
+.card-footer {
+  display: flex; align-items: center; gap: 6px;
+  padding-top: 10px; border-top: 1px solid var(--paper2); flex-wrap: wrap;
+}
+.btn-link {
+  font-size: 11px; color: var(--teal); text-decoration: none; font-weight: 500;
+  display: flex; align-items: center; gap: 3px; flex-shrink: 0;
+  min-height: 36px; padding: 4px 0;
+}
+.btn-expand {
+  font-size: 11px; color: var(--muted); background: none; border: none;
+  cursor: pointer; padding: 4px; font-family: inherit;
+  -webkit-tap-highlight-color: transparent; min-height: 36px;
+}
+.btn-note, .btn-save {
+  display: flex; align-items: center; gap: 4px;
+  padding: 6px 10px; border-radius: 7px; font-size: 11px;
+  cursor: pointer; font-family: inherit; border: 1px solid var(--border);
+  background: none; color: var(--muted); transition: all .15s;
+  -webkit-tap-highlight-color: transparent; min-height: 36px; white-space: nowrap;
+}
+.btn-note.has-note { background: #fff8e0; border-color: #ddc040; color: var(--amber); }
+.btn-save.is-saved { background: #f5e8b0; border-color: #c8a820; color: #996800; }
+.btns-right { margin-left: auto; display: flex; gap: 6px; }
+
+/* ── Empty State ──────────────────────────────────────────── */
+.empty-state { text-align: center; padding: 52px 20px; color: var(--muted); }
+.empty-icon { font-size: 52px; margin-bottom: 14px; }
+.empty-title { font-family: Georgia,serif; font-size: 17px; color: var(--ink); margin-bottom: 8px; }
+.empty-desc { font-size: 12px; line-height: 1.9; color: #9a9080; }
+
+/* ── Skeleton ─────────────────────────────────────────────── */
+.skeleton-card {
+  background: var(--white); border: 1px solid var(--border);
+  border-radius: 12px; padding: 18px;
+}
+.sk-line {
+  background: linear-gradient(90deg, var(--paper2) 25%, #f5f0e8 50%, var(--paper2) 75%);
+  background-size: 200% 100%; animation: shimmer 1.4s infinite; border-radius: 4px; margin-bottom: 8px;
+}
+
+/* ── Saved Tab Header ─────────────────────────────────────── */
+.saved-header {
+  display: flex; align-items: center; gap: 10px; margin-bottom: 14px; flex-wrap: wrap;
+}
+.saved-title { font-family: Georgia,serif; font-size: 15px; font-weight: 700; }
+.saved-hr { flex: 1; height: 1px; background: var(--border); min-width: 20px; }
+.saved-count { font-size: 11px; color: var(--muted); }
+.export-btn {
+  display: flex; align-items: center; gap: 5px;
+  background: var(--teal); color: #fff; border: none;
+  padding: 8px 14px; border-radius: 7px; font-size: 12px;
+  cursor: pointer; font-family: inherit; font-weight: 600;
+  -webkit-tap-highlight-color: transparent; min-height: 36px;
+}
+.export-btn:active { background: #155555; }
+
+/* ── Sources Tab ──────────────────────────────────────────── */
+.sources-grid { display: flex; flex-direction: column; gap: 12px; }
+.source-card { background: var(--white); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+.source-card-head { padding: 10px 14px; background: var(--ink); color: #f5f0e8; font-size: 12px; font-weight: 600; letter-spacing: .8px; }
+.source-card-body { padding: 10px 14px; }
+.source-item { font-size: 11px; color: var(--muted); padding: 5px 0; border-bottom: 1px solid var(--paper2); display: flex; align-items: center; gap: 6px; }
+.source-item:last-child { border-bottom: none; }
+.dot { width: 5px; height: 5px; border-radius: 50%; flex-shrink: 0; }
+
+.sub-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 10px; }
+.sub-chip {
+  font-size: 9px; background: #e8f5e8; color: #2a6a2a;
+  border-radius: 10px; padding: 3px 8px; border: 1px solid #b0d8b0; font-weight: 500;
+}
+
+/* ── Note Modal ───────────────────────────────────────────── */
+#note-modal {
+  display: none; position: fixed; inset: 0; z-index: 500;
+  background: rgba(15,13,26,.65); align-items: flex-end; justify-content: center;
+  padding: 0; backdrop-filter: blur(4px);
+  animation: fadeIn .15s ease;
+}
+#note-modal.open { display: flex; }
+.note-sheet {
+  background: var(--white); border-radius: 18px 18px 0 0;
+  width: 100%; max-height: 90vh; display: flex; flex-direction: column;
+  animation: slideUp .25s ease;
+  padding-bottom: var(--safe-bottom);
+}
+.note-sheet-handle { width: 36px; height: 4px; background: #ddd; border-radius: 2px; margin: 10px auto 0; }
+.note-sheet-head { padding: 14px 18px 12px; border-bottom: 1px solid var(--paper2); display: flex; align-items: flex-start; gap: 12px; }
+.note-sheet-icon { width: 36px; height: 36px; background: #fff8e0; border-radius: 9px; display: flex; align-items: center; justify-content: center; font-size: 18px; flex-shrink: 0; }
+.note-sheet-info { flex: 1; min-width: 0; }
+.note-journal { font-size: 10px; color: var(--gold); font-family: monospace; margin-bottom: 3px; }
+.note-title { font-size: 12px; font-weight: 700; color: var(--ink); line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.note-close { background: #f0ede8; border: none; width: 28px; height: 28px; border-radius: 50%; font-size: 16px; color: var(--muted); cursor: pointer; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.note-body { padding: 14px 18px; flex: 1; overflow-y: auto; }
+.note-label { font-size: 11px; color: var(--muted); font-weight: 600; display: block; margin-bottom: 8px; }
+#note-textarea {
+  width: 100%; min-height: 180px; border: 1px solid var(--border); border-radius: 9px;
+  padding: 12px 14px; font-size: 14px; line-height: 1.8; color: var(--ink);
+  background: #fffef8; resize: vertical; font-family: inherit; outline: none;
+  transition: border-color .15s; -webkit-appearance: none;
+}
+#note-textarea:focus { border-color: var(--gold); box-shadow: 0 0 0 2px rgba(184,151,42,.2); }
+.note-count { font-size: 10px; color: #ccc; text-align: right; margin-top: 5px; }
+.note-footer { padding: 12px 18px 16px; border-top: 1px solid var(--paper2); display: flex; gap: 8px; }
+.note-del { background: none; border: 1px solid #f0b8b8; color: var(--red); border-radius: 8px; padding: 10px 14px; font-size: 12px; cursor: pointer; font-family: inherit; -webkit-tap-highlight-color: transparent; }
+.note-cancel { background: none; border: 1px solid var(--border); color: var(--muted); border-radius: 8px; padding: 10px 16px; font-size: 12px; cursor: pointer; font-family: inherit; -webkit-tap-highlight-color: transparent; }
+.note-save { background: var(--ink); border: none; color: #f5f0e8; border-radius: 8px; padding: 10px 20px; font-size: 13px; font-weight: 600; cursor: pointer; font-family: inherit; flex: 1; -webkit-tap-highlight-color: transparent; min-height: 44px; }
+.note-save:active { background: #2a2a4e; }
+
+/* ── Scrollbar ────────────────────────────────────────────── */
+::-webkit-scrollbar { width: 4px; }
+::-webkit-scrollbar-track { background: var(--paper2); }
+::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+</style>
+</head>
+<body>
+
+<!-- ─── HEADER ─────────────────────────────────────────────── -->
+<header id="app-header">
+  <div class="logo">
+    <span class="logo-main">MedPulse</span>
+    <span class="logo-sub">药讯日报</span>
+  </div>
+  <span class="header-date" id="headerDate"></span>
+</header>
+
+<!-- ─── MAIN ───────────────────────────────────────────────── -->
+<div id="main">
+
+  <!-- ══ TAB: FEED ══ -->
+  <div class="tab-page active" id="page-feed">
+
+    <!-- Fetch Panel -->
+    <div class="fetch-panel">
+      <div class="fetch-title">文献检索范围</div>
+      <div class="pill-row" id="catPills">
+        <!-- filled by JS -->
+      </div>
+      <!-- Endo sub panel -->
+      <div class="endo-subpanel" id="endoSubpanel">
+        <div class="subpanel-label">内分泌子专科（点击选择）</div>
+        <div id="subPills"></div>
+      </div>
+      <div class="fetch-footer">
+        <div class="source-hint">Lancet · NEJM · BMJ · JAMA · AAC · JAC · CID · JMM · IDSA</div>
+        <button class="fetch-btn" id="fetchBtn" onclick="fetchArticles()">
+          <div class="spin-ring"></div>
+          <span id="fetchBtnText">获取今日药讯</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Progress -->
+    <div class="progress-wrap" id="progressWrap">
+      <div class="progress-fill" id="progressFill"></div>
+    </div>
+    <div class="status-bar" id="statusBar">
+      <div class="status-dot" id="statusDot"></div>
+      <span id="statusText"></span>
+    </div>
+
+    <!-- Error -->
+    <div class="error-bar" id="errorBar"></div>
+
+    <!-- Feed -->
+    <div class="feed" id="feedList">
+      <div class="empty-state">
+        <div class="empty-icon">🔬</div>
+        <div class="empty-title">欢迎使用药讯日报</div>
+        <div class="empty-desc">选择关注的药学领域<br>点击「获取今日药讯」开始</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══ TAB: SAVED ══ -->
+  <div class="tab-page" id="page-saved">
+    <div class="saved-header">
+      <span class="saved-title">🔖 我的收藏夹</span>
+      <span class="saved-hr"></span>
+      <span class="saved-count" id="savedCount">0 篇</span>
+      <button class="export-btn" id="exportBtn" onclick="exportExcel()" style="display:none">📊 导出 Excel</button>
+    </div>
+    <div class="feed" id="savedList">
+      <div class="empty-state">
+        <div class="empty-icon">📂</div>
+        <div class="empty-title">收藏夹为空</div>
+        <div class="empty-desc">在推送页点击「☆ 收藏」保存文献</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══ TAB: SOURCES ══ -->
+  <div class="tab-page" id="page-sources">
+    <div class="sources-grid">
+      <div class="source-card">
+        <div class="source-card-head">🦠 抗感染领域</div>
+        <div class="source-card-body">
+          <div class="source-item"><span class="dot" style="background:var(--red)"></span>Antimicrobial Agents and Chemotherapy</div>
+          <div class="source-item"><span class="dot" style="background:var(--red)"></span>Journal of Antimicrobial Chemotherapy</div>
+          <div class="source-item"><span class="dot" style="background:var(--red)"></span>Clinical Infectious Diseases</div>
+          <div class="source-item"><span class="dot" style="background:var(--red)"></span>Journal of Medical Microbiology</div>
+          <div class="source-item"><span class="dot" style="background:var(--red)"></span>Antimicrobials &amp; Resistance</div>
+          <div class="source-item"><span class="dot" style="background:var(--red)"></span>IDSA 指南更新</div>
+        </div>
+      </div>
+      <div class="source-card">
+        <div class="source-card-head">⚗️ 内分泌代谢</div>
+        <div class="source-card-body">
+          <div class="source-item"><span class="dot" style="background:var(--green)"></span>Journal of Clinical Endocrinology &amp; Metabolism</div>
+          <div class="source-item"><span class="dot" style="background:var(--green)"></span>European Journal of Endocrinology</div>
+          <div class="source-item"><span class="dot" style="background:var(--green)"></span>Diabetes Care</div>
+          <div class="source-item"><span class="dot" style="background:var(--green)"></span>Thyroid</div>
+          <div class="source-item"><span class="dot" style="background:var(--green)"></span>Endocrine Society 指南</div>
+          <div class="source-item"><span class="dot" style="background:var(--green)"></span>ESE 欧洲内分泌协会指南</div>
+          <div class="sub-chips" id="subChips"></div>
+        </div>
+      </div>
+      <div class="source-card">
+        <div class="source-card-head">📰 综合顶级期刊</div>
+        <div class="source-card-body">
+          <div class="source-item"><span class="dot" style="background:var(--blue)"></span>The Lancet</div>
+          <div class="source-item"><span class="dot" style="background:var(--blue)"></span>New England Journal of Medicine</div>
+          <div class="source-item"><span class="dot" style="background:var(--blue)"></span>JAMA</div>
+          <div class="source-item"><span class="dot" style="background:var(--blue)"></span>The BMJ</div>
+        </div>
+      </div>
+      <div class="source-card">
+        <div class="source-card-head">🔍 检索策略</div>
+        <div class="source-card-body">
+          <p style="font-size:12px;color:var(--muted);line-height:1.9">
+            通过 Claude AI + Web 搜索，每日实时汇总上述期刊中涉及
+            <strong>抗细菌、抗真菌、抗病毒</strong>药物，以及
+            <strong>糖尿病、甲状腺、肾上腺、性腺、甲状旁腺、电解质紊乱、骨质疏松、高血压、高脂血症、肥胖代谢</strong>
+            相关的最新药物治疗研究、临床试验与指南更新。
+          </p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div><!-- #main -->
+
+<!-- ─── BOTTOM NAV ──────────────────────────────────────────── -->
+<nav id="bottom-nav">
+  <div class="nav-item active" onclick="switchTab('feed')" id="nav-feed">
+    <div class="nav-icon">📡</div>
+    <div class="nav-label">今日推送</div>
+  </div>
+  <div class="nav-item" onclick="switchTab('saved')" id="nav-saved">
+    <div class="nav-icon">🔖</div>
+    <div class="nav-label">我的收藏</div>
+  </div>
+  <div class="nav-item" onclick="switchTab('sources')" id="nav-sources">
+    <div class="nav-icon">📚</div>
+    <div class="nav-label">期刊来源</div>
+  </div>
+</nav>
+
+<!-- ─── NOTE MODAL ─────────────────────────────────────────── -->
+<div id="note-modal" onclick="closeNoteModal(event)">
+  <div class="note-sheet" onclick="event.stopPropagation()">
+    <div class="note-sheet-handle"></div>
+    <div class="note-sheet-head">
+      <div class="note-sheet-icon">📝</div>
+      <div class="note-sheet-info">
+        <div class="note-journal" id="noteJournal"></div>
+        <div class="note-title" id="noteTitle"></div>
+      </div>
+      <button class="note-close" onclick="closeNoteModal()">×</button>
+    </div>
+    <div class="note-body">
+      <label class="note-label">阅读笔记 · Reading Notes</label>
+      <textarea id="note-textarea" oninput="updateNoteCount()" placeholder="记录阅读心得、临床启示、用药思考……&#10;&#10;例如：&#10;• 该研究对XXX患者有参考价值&#10;• 需关注XXX副作用"></textarea>
+      <div class="note-count" id="noteCount">0 字</div>
+    </div>
+    <div class="note-footer">
+      <button class="note-del" id="noteDelBtn" onclick="deleteNote()" style="display:none">🗑 删除</button>
+      <button class="note-cancel" onclick="closeNoteModal()">取消</button>
+      <button class="note-save" onclick="saveNote()">💾 保存笔记</button>
+    </div>
+  </div>
+</div>
+
+<!-- ─── SCRIPT ─────────────────────────────────────────────── -->
+<script>
+// ── Constants ──────────────────────────────────────────────────────────
+const CAT_CONFIG = {
+  anti:   {label:"抗菌药物",  emoji:"🦠", color:"#c8442f", bg:"#fff0ee", border:"#f0c0b8", activeBg:"#c8442f"},
+  endo:   {label:"内分泌",    emoji:"⚗️", color:"#3a8a3a", bg:"#f0f8ee", border:"#b8d8b8", activeBg:"#3a8a3a"},
+  cardio: {label:"高血压/高脂血症",emoji:"❤️",color:"#4040c8",bg:"#eef0ff",border:"#b8b8f0",activeBg:"#4040c8"},
+  meta:   {label:"肥胖代谢",  emoji:"⚖️", color:"#b87a00", bg:"#fff8e8", border:"#e8d080", activeBg:"#b87a00"},
+};
+const ENDO_SUBS = [
+  {id:"diabetes",    label:"糖尿病",    emoji:"🩸", kw:"insulin, GLP-1, SGLT-2, metformin, HbA1c, type 2 diabetes"},
+  {id:"thyroid",     label:"甲状腺",    emoji:"🦋", kw:"hypothyroidism, hyperthyroidism, thyroid cancer, levothyroxine, TSH"},
+  {id:"adrenal",     label:"肾上腺",    emoji:"💊", kw:"adrenal insufficiency, Cushing syndrome, aldosteronism, hydrocortisone"},
+  {id:"gonad",       label:"性腺",      emoji:"🔬", kw:"hypogonadism, PCOS, testosterone, estrogen, menopause, hormone replacement"},
+  {id:"parathyroid", label:"甲状旁腺",  emoji:"🫀", kw:"hyperparathyroidism, PTH, calcium, cinacalcet, hypoparathyroidism"},
+  {id:"electrolyte", label:"电解质紊乱",emoji:"⚡", kw:"hyponatremia, hyperkalemia, hypokalemia, tolvaptan, patiromer"},
+  {id:"osteoporosis",label:"骨质疏松",  emoji:"🦴", kw:"bisphosphonate, denosumab, teriparatide, romosozumab, fracture"},
+];
+const ENDO_MAP = Object.fromEntries(ENDO_SUBS.map(s=>[s.id,s]));
+
+// ── State ───────────────────────────────────────────────────────────────
+let activeCats = new Set(["anti","endo","cardio","meta"]);
+let activeEndoSubs = new Set(ENDO_SUBS.map(s=>s.id));
+let endoOpen = false;
+let articles = [];
+let saved = [];
+let notes = {};
+let noteCurrentId = null;
+let loading = false;
+let expanded = {};
+
+try { saved = JSON.parse(localStorage.getItem("mp_saved_v3")||"[]"); } catch{}
+try { notes = JSON.parse(localStorage.getItem("mp_notes_v3")||"{}"); } catch{}
+
+// ── Init ────────────────────────────────────────────────────────────────
+document.getElementById("headerDate").textContent =
+  new Date().toLocaleDateString("zh-CN",{month:"short",day:"numeric",weekday:"short"});
+
+buildCatPills();
+buildSubPills();
+buildSubChips();
+renderSaved();
+
+function buildCatPills() {
+  const row = document.getElementById("catPills");
+  row.innerHTML = "";
+  Object.entries(CAT_CONFIG).forEach(([cat, cfg]) => {
+    const wrap = document.createElement("span");
+    wrap.style.cssText = "display:inline-flex;align-items:center;gap:3px";
+
+    const pill = document.createElement("span");
+    pill.className = "pill";
+    pill.dataset.cat = cat;
+    pill.textContent = cfg.emoji + " " + cfg.label;
+    updatePillStyle(pill, cat);
+    pill.addEventListener("click", () => { toggleCat(cat); pill.classList.toggle("toggling"); });
+    pill.addEventListener("touchend", e => e.preventDefault());
+    wrap.appendChild(pill);
+
+    if (cat === "endo") {
+      const toggle = document.createElement("button");
+      toggle.className = "sub-toggle";
+      toggle.id = "subToggleBtn";
+      toggle.textContent = "▾子专科";
+      toggle.addEventListener("click", () => {
+        endoOpen = !endoOpen;
+        document.getElementById("endoSubpanel").classList.toggle("open", endoOpen);
+        toggle.textContent = endoOpen ? "▴子专科" : "▾子专科";
+      });
+      wrap.appendChild(toggle);
+    }
+    row.appendChild(wrap);
+  });
+}
+
+function updatePillStyle(pill, cat) {
+  const cfg = CAT_CONFIG[cat];
+  const active = activeCats.has(cat);
+  pill.style.background = active ? cfg.activeBg : cfg.bg;
+  pill.style.color = active ? "#fff" : cfg.color;
+  pill.style.border = `1px solid ${active ? cfg.activeBg : cfg.border}`;
+}
+
+function toggleCat(cat) {
+  if (activeCats.has(cat)) { if (activeCats.size > 1) activeCats.delete(cat); }
+  else activeCats.add(cat);
+  document.querySelectorAll("[data-cat]").forEach(p => updatePillStyle(p, p.dataset.cat));
+}
+
+function buildSubPills() {
+  const wrap = document.getElementById("subPills");
+  wrap.innerHTML = "";
+  ENDO_SUBS.forEach(s => {
+    const p = document.createElement("span");
+    p.className = "sub-pill" + (activeEndoSubs.has(s.id) ? " active" : "");
+    p.dataset.sub = s.id;
+    p.textContent = s.emoji + " " + s.label;
+    p.addEventListener("click", () => {
+      if (activeEndoSubs.has(s.id)) { if (activeEndoSubs.size > 1) activeEndoSubs.delete(s.id); }
+      else activeEndoSubs.add(s.id);
+      p.classList.toggle("active", activeEndoSubs.has(s.id));
+    });
+    wrap.appendChild(p);
+  });
+}
+
+function buildSubChips() {
+  const wrap = document.getElementById("subChips");
+  ENDO_SUBS.forEach(s => {
+    const chip = document.createElement("span");
+    chip.className = "sub-chip";
+    chip.textContent = s.emoji + " " + s.label;
+    wrap.appendChild(chip);
+  });
+}
+
+// ── Tab switching ────────────────────────────────────────────────────────
+function switchTab(tab) {
+  document.querySelectorAll(".tab-page").forEach(p => p.classList.remove("active"));
+  document.querySelectorAll(".nav-item").forEach(n => n.classList.remove("active"));
+  document.getElementById("page-"+tab).classList.add("active");
+  document.getElementById("nav-"+tab).classList.add("active");
+  window.scrollTo(0,0);
+}
+
+// ── JSON repair ──────────────────────────────────────────────────────────
+function repairAndParseJSON(raw) {
+  let s = raw.replace(/```json\s*/gi,"").replace(/```\s*/g,"").trim();
+  const st = s.indexOf("{"), en = s.lastIndexOf("}");
+  if (st===-1||en===-1) throw new Error("响应中未找到JSON数据");
+  s = s.slice(st, en+1);
+  try { return JSON.parse(s); } catch(_) {}
+  s = s.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g," ").replace(/\r\n/g,"\\n").replace(/\r/g,"\\n");
+  try { return JSON.parse(fixQ(s)); } catch(_) {}
+  return extractRegex(raw);
+}
+function fixQ(s) {
+  let out="", inStr=false, esc=false;
+  for (let i=0;i<s.length;i++) {
+    const c=s[i];
+    if (esc){out+=c;esc=false;continue;}
+    if (c==="\\"){out+=c;esc=true;continue;}
+    if (!inStr){if(c==='"')inStr=true;out+=c;}
+    else {
+      if (c==='"'){
+        let j=i+1;while(j<s.length&&s[j]===" ")j++;
+        const nx=s[j];
+        if(nx===":"||nx===","||nx==="}"||nx==="]"){inStr=false;out+=c;}else out+='\\"';
+      } else out+=c;
+    }
+  }
+  return out;
+}
+function extractRegex(raw) {
+  const m=raw.match(/"articles"\s*:\s*\[([\s\S]*)\]/);
+  if (!m) throw new Error("无法提取文献列表，请重试");
+  const arr=[]; let d=0, st=-1, t=m[1];
+  for (let i=0;i<t.length;i++) {
+    if(t[i]==="{"){if(!d)st=i;d++;}
+    else if(t[i]==="}"){d--;if(!d&&st!==-1){try{const o=pOne(t.slice(st,i+1));if(o)arr.push(o);}catch(_){}st=-1;}}
+  }
+  if (!arr.length) throw new Error("文献解析失败，请重试");
+  return {articles:arr};
+}
+function pOne(chunk) {
+  try{return JSON.parse(chunk);}catch(_){}
+  const f=k=>{const m=chunk.match(new RegExp(`"${k}"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)"`));return m?m[1].replace(/\\n/g," ").replace(/\\"/g,'"'):"";};
+  return {id:f("id")||Math.random().toString(36).slice(2),journal:f("journal"),title:f("title"),abstract:f("abstract"),url:f("url"),date:f("date"),category:f("category")||"anti",endoSubtype:f("endoSubtype"),keyPoints:f("keyPoints")};
+}
+
+// ── Build prompt ─────────────────────────────────────────────────────────
+function buildPrompt() {
+  const today = new Date().toLocaleDateString("zh-CN",{year:"numeric",month:"long",day:"numeric"});
+  const catLabels = {
+    anti:"抗菌药物（细菌/真菌/病毒）",
+    endo:`内分泌（含：${[...activeEndoSubs].map(id=>ENDO_MAP[id]?.label).join("、")}）`,
+    cardio:"高血压/高脂血症", meta:"肥胖代谢",
+  };
+  const cats = [...activeCats].map(c=>catLabels[c]).join("、");
+  const endoKw = activeCats.has("endo") && activeEndoSubs.size > 0
+    ? "\n\n内分泌子专科检索关键词：\n"+ENDO_SUBS.filter(s=>activeEndoSubs.has(s.id)).map(s=>`- ${s.label}：${s.kw}`).join("\n") : "";
+  return `你是一名专业临床药学文献助手。今天是${today}。
+请检索以下顶级期刊中与【${cats}】药物治疗相关的最新发表文章。${endoKw}
+
+监测期刊：
+- 综合顶级：The Lancet、The BMJ、New England Journal of Medicine、JAMA
+- 抗感染：Antimicrobial Agents and Chemotherapy、Journal of Antimicrobial Chemotherapy、Clinical Infectious Diseases、Journal of Medical Microbiology、Antimicrobials & Resistance
+- 内分泌：Journal of Clinical Endocrinology & Metabolism、European Journal of Endocrinology、Diabetes Care、Thyroid
+- 指南：IDSA guidelines
+
+返回 8-10 篇文章。只输出 JSON，无其他文字：
+{"articles":[{"id":"art1","journal":"期刊英文全称","title":"文章英文原标题","abstract":"英文摘要100-150词单行纯文本，禁止双引号用单引号替代","url":"https://pubmed.ncbi.nlm.nih.gov/真实PMID/","date":"YYYY-MM-DD","category":"anti","endoSubtype":"","keyPoints":"中文要点2-3句禁止双引号"}]}
+
+规则：
+1. abstract 和 keyPoints 内所有双引号替换为单引号且不得换行
+2. category 只能是：anti/endo/cardio/meta
+3. endoSubtype：非endo类留空；endo类填：diabetes/thyroid/adrenal/gonad/parathyroid/electrolyte/osteoporosis
+4. 内分泌需覆盖已选全部子专科，每专科至少1篇
+5. URL必须是真实PubMed或DOI链接`;
+}
+
+// ── Fetch ────────────────────────────────────────────────────────────────
+async function fetchArticles() {
+  if (loading) return;
+  loading = true;
+  expanded = {};
+  setUI_loading(true);
+  setError("");
+  setProgress(10);
+  setStatus("正在连接检索引擎…", true);
+  document.getElementById("feedList").innerHTML = renderSkeletons(4);
+
+  try {
+    setProgress(28);
+    setStatus("正在检索顶级期刊…", true);
+    const res = await fetch("https://api.anthropic.com/v1/messages", {
+      method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({
+        model:"claude-sonnet-4-20250514", max_tokens:4000,
+        tools:[{type:"web_search_20250305",name:"web_search"}],
+        messages:[{role:"user",content:buildPrompt()}],
+      })
+    });
+    setProgress(65); setStatus("正在分析文献数据…", true);
+    if (!res.ok) { const e=await res.json(); throw new Error(e.error?.message||`API错误${res.status}`); }
+    const data = await res.json();
+    setProgress(82); setStatus("正在解析数据…", true);
+    const txt = (data.content||[]).filter(b=>b.type==="text").map(b=>b.text).join("\n");
+    const parsed = repairAndParseJSON(txt);
+    articles = (parsed.articles||[]).filter(a =>
+      activeCats.has(a.category) && (a.category!=="endo"||!a.endoSubtype||activeEndoSubs.has(a.endoSubtype))
+    );
+    setProgress(100);
+    setStatus(`✓ 已获取 ${articles.length} 篇相关文献`, false);
+    renderFeed();
+    setTimeout(()=>{ document.getElementById("progressWrap").style.display="none"; },2500);
+  } catch(e) {
+    setError("检索失败：" + e.message);
+    setStatus("", false);
+    document.getElementById("feedList").innerHTML = `<div class="empty-state"><div class="empty-icon">⚠️</div><div class="empty-title">检索暂时失败</div><div class="empty-desc">${escH(e.message)}<br>请检查网络后重试</div></div>`;
+    document.getElementById("progressWrap").style.display="none";
+  } finally {
+    loading = false;
+    setUI_loading(false);
+  }
+}
+
+function setUI_loading(on) {
+  const btn = document.getElementById("fetchBtn");
+  const txt = document.getElementById("fetchBtnText");
+  btn.disabled = on;
+  btn.classList.toggle("loading", on);
+  txt.textContent = on ? "检索中…" : (articles.length ? "刷新药讯" : "获取今日药讯");
+}
+
+function setProgress(pct) {
+  document.getElementById("progressWrap").style.display = "block";
+  document.getElementById("progressFill").style.width = pct + "%";
+}
+function setStatus(msg, spinning) {
+  const bar = document.getElementById("statusBar");
+  const dot = document.getElementById("statusDot");
+  const txt = document.getElementById("statusText");
+  bar.style.display = msg ? "flex" : "none";
+  dot.style.display = spinning ? "block" : "none";
+  txt.textContent = msg;
+}
+function setError(msg) {
+  const el = document.getElementById("errorBar");
+  el.style.display = msg ? "block" : "none";
+  el.textContent = msg;
+}
+
+// ── Render Feed ──────────────────────────────────────────────────────────
+function renderFeed() {
+  const list = document.getElementById("feedList");
+  if (!articles.length) {
+    list.innerHTML = `<div class="empty-state"><div class="empty-icon">🔍</div><div class="empty-title">未找到相关文献</div><div class="empty-desc">请尝试选择更多分类后重新检索</div></div>`;
+    return;
+  }
+  list.innerHTML = articles.map((a,i) => cardHTML(a, i, "f_")).join("");
+}
+
+function cardHTML(a, i, pfx) {
+  const cfg = CAT_CONFIG[a.category] || CAT_CONFIG.anti;
+  const sub = a.endoSubtype ? ENDO_MAP[a.endoSubtype] : null;
+  const isSav = saved.some(x=>x.id===a.id);
+  const hasNote = !!notes[a.id];
+  const isExp = !!expanded[pfx+a.id];
+  const delay = Math.min(i*50, 400);
+
+  return `
+  <div class="article-card" id="card-${pfx}${a.id}" style="animation-delay:${delay}ms">
+    <div class="card-bar ${a.category}"></div>
+    <div class="card-body">
+      <div class="card-meta">
+        <span class="journal-badge">${escH(a.journal)}</span>
+        <span class="cat-tag ${a.category}">${cfg.label}</span>
+        ${sub ? `<span class="endo-sub-tag">${sub.emoji} ${sub.label}</span>` : ""}
+        ${hasNote ? `<span class="note-tag">📝 有笔记</span>` : ""}
+        ${a.date ? `<span class="card-date">${escH(a.date)}</span>` : ""}
+      </div>
+      <div class="card-title">${escH(a.title)}</div>
+      ${a.keyPoints ? `<div class="key-point">💡 ${escH(a.keyPoints)}</div>` : ""}
+      <div class="abstract${isExp?" expanded":""}" id="abs-${pfx}${a.id}">${escH(a.abstract)}</div>
+      ${hasNote && isExp ? `<div class="note-inline" id="ni-${pfx}${a.id}" style="display:block"><div class="note-inline-label">📝 我的笔记</div>${escH(notes[a.id])}</div>` : `<div class="note-inline" id="ni-${pfx}${a.id}"></div>`}
+      <div class="card-footer">
+        <a class="btn-link" href="${escH(a.url)}" target="_blank" rel="noopener">🔗 原文</a>
+        <button class="btn-expand" onclick="toggleExp('${pfx}','${a.id}',this)">${isExp?"收起 ▴":"展开 ▾"}</button>
+        <div class="btns-right">
+          <button class="btn-note${hasNote?" has-note":""}" id="notebtn-${pfx}${a.id}" onclick="openNote('${a.id}','${pfx}')">📝 ${hasNote?"编辑":"笔记"}</button>
+          <button class="btn-save${isSav?" is-saved":""}" id="savebtn-${pfx}${a.id}" onclick="toggleSave('${a.id}','${pfx}')">${isSav?"⭐ 已收藏":"☆ 收藏"}</button>
+        </div>
+      </div>
+    </div>
+  </div>`;
+}
+
+function toggleExp(pfx, id, btn) {
+  const key = pfx+id;
+  expanded[key] = !expanded[key];
+  const abs = document.getElementById("abs-"+key);
+  const ni = document.getElementById("ni-"+key);
+  abs.classList.toggle("expanded", expanded[key]);
+  btn.textContent = expanded[key] ? "收起 ▴" : "展开 ▾";
+  if (ni && notes[id]) {
+    if (expanded[key]) {
+      ni.innerHTML = `<div class="note-inline-label">📝 我的笔记</div>${escH(notes[id])}`;
+      ni.style.display = "block";
+    } else {
+      ni.style.display = "none";
+    }
+  }
+}
+
+// ── Save ─────────────────────────────────────────────────────────────────
+function toggleSave(id, pfx) {
+  const art = [...articles, ...saved].find(a=>a.id===id);
+  if (!art) return;
+  const idx = saved.findIndex(a=>a.id===id);
+  if (idx>=0) saved.splice(idx,1);
+  else saved.push(art);
+  try { localStorage.setItem("mp_saved_v3", JSON.stringify(saved)); } catch{}
+
+  // Update button in current view
+  const btn = document.getElementById("savebtn-"+pfx+id);
+  if (btn) {
+    const isSav = saved.some(a=>a.id===id);
+    btn.className = "btn-save"+(isSav?" is-saved":"");
+    btn.textContent = isSav ? "⭐ 已收藏" : "☆ 收藏";
+  }
+  // Also sync the other prefix (feed/saved)
+  const other = pfx==="f_" ? "s_" : "f_";
+  const btn2 = document.getElementById("savebtn-"+other+id);
+  if (btn2) {
+    const isSav = saved.some(a=>a.id===id);
+    btn2.className = "btn-save"+(isSav?" is-saved":"");
+    btn2.textContent = isSav ? "⭐ 已收藏" : "☆ 收藏";
+  }
+  renderSaved();
+}
+
+function renderSaved() {
+  const list = document.getElementById("savedList");
+  const countEl = document.getElementById("savedCount");
+  const exportBtn = document.getElementById("exportBtn");
+  countEl.textContent = saved.length+" 篇";
+  exportBtn.style.display = saved.length ? "flex" : "none";
+
+  if (!saved.length) {
+    list.innerHTML = `<div class="empty-state"><div class="empty-icon">📂</div><div class="empty-title">收藏夹为空</div><div class="empty-desc">在推送页点击「☆ 收藏」保存文献</div></div>`;
+    return;
+  }
+  list.innerHTML = saved.map((a,i)=>cardHTML(a,i,"s_")).join("");
+}
+
+// ── Note Modal ────────────────────────────────────────────────────────────
+function openNote(id, pfx) {
+  noteCurrentId = id;
+  const art = [...articles,...saved].find(a=>a.id===id);
+  if (!art) return;
+  document.getElementById("noteJournal").textContent = art.journal + (art.date?" · "+art.date:"");
+  document.getElementById("noteTitle").textContent = art.title;
+  const ta = document.getElementById("note-textarea");
+  ta.value = notes[id] || "";
+  updateNoteCount();
+  document.getElementById("noteDelBtn").style.display = notes[id] ? "block" : "none";
+  document.getElementById("note-modal").classList.add("open");
+  setTimeout(()=>ta.focus(),200);
+}
+function closeNoteModal(e) {
+  if (e && e.target !== document.getElementById("note-modal")) return;
+  document.getElementById("note-modal").classList.remove("open");
+  noteCurrentId = null;
+}
+function updateNoteCount() {
+  const ta = document.getElementById("note-textarea");
+  document.getElementById("noteCount").textContent = ta.value.length+" 字";
+}
+function saveNote() {
+  const id = noteCurrentId; if (!id) return;
+  const text = document.getElementById("note-textarea").value.trim();
+  if (text) notes[id] = text; else delete notes[id];
+  try { localStorage.setItem("mp_notes_v3", JSON.stringify(notes)); } catch{}
+  document.getElementById("note-modal").classList.remove("open");
+  noteCurrentId = null;
+  // Refresh both views
+  renderFeed();
+  renderSaved();
+}
+function deleteNote() {
+  const id = noteCurrentId; if (!id) return;
+  delete notes[id];
+  try { localStorage.setItem("mp_notes_v3", JSON.stringify(notes)); } catch{}
+  document.getElementById("note-modal").classList.remove("open");
+  noteCurrentId = null;
+  renderFeed();
+  renderSaved();
+}
+
+// ── Excel Export ──────────────────────────────────────────────────────────
+function exportExcel() {
+  if (!saved.length) return;
+  const rows = saved.map(a => ({
+    "期刊": a.journal||"",
+    "标题": a.title||"",
+    "分类": CAT_CONFIG[a.category]?.label||a.category||"",
+    "内分泌子专科": a.endoSubtype?(ENDO_MAP[a.endoSubtype]?.label||a.endoSubtype):"",
+    "发表日期": a.date||"",
+    "中文要点": a.keyPoints||"",
+    "摘要": a.abstract||"",
+    "原文链接": a.url||"",
+    "我的笔记": notes[a.id]||"",
+    "导出日期": new Date().toLocaleDateString("zh-CN"),
+  }));
+  const ws = XLSX.utils.json_to_sheet(rows);
+  ws["!cols"] = [18,50,12,12,12,42,60,42,42,14].map(w=>({wch:w}));
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, "药讯收藏");
+  XLSX.writeFile(wb, `MedPulse收藏_${new Date().toLocaleDateString("zh-CN").replace(/\//g,"-")}.xlsx`);
+}
+
+// ── Skeleton ──────────────────────────────────────────────────────────────
+function renderSkeletons(n) {
+  return Array(n).fill(0).map(()=>`
+    <div class="skeleton-card">
+      <div class="sk-line" style="width:28%;height:11px"></div>
+      <div class="sk-line" style="width:88%;height:15px;margin-top:10px"></div>
+      <div class="sk-line" style="width:70%;height:15px"></div>
+      <div class="sk-line" style="width:100%;height:11px;margin-top:8px"></div>
+      <div class="sk-line" style="width:90%;height:11px"></div>
+      <div class="sk-line" style="width:75%;height:11px"></div>
+    </div>`).join("");
+}
+
+// ── Utils ─────────────────────────────────────────────────────────────────
+function escH(s) {
+  if (!s) return "";
+  return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+}
+</script>
+</body>
+</html>
